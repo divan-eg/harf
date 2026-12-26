@@ -48,3 +48,12 @@
 # cancel, so the line comes out unchanged. Mirroring alone would give the
 # wrong shape here, and pairing alone the wrong order.
 1	00AB 0061 0062 0063 00BB	00AB 0061 0062 0063 00BB
+
+# Rule W1: a combining mark takes the type of the character before it, so a
+# mark after a bracket stays inside the run that bracket was resolved to. Here
+# the pair around "b" resolves left-to-right, the mark follows the closing
+# bracket, and the whole line is one level-2 run that reverses twice and comes
+# out unchanged. Treating the mark as a neutral instead sends it to the front.
+1	0061 0028 0062 0029 0331	0061 0028 0062 0029 0331
+# The same with the mark between the letters, where it decorates the "b".
+1	0061 0028 0062 0331 0029	0061 0028 0062 0331 0029
