@@ -95,6 +95,102 @@ So:
 
 The last row is the one to know about: the noon ghunna comes out as a bare code
 point while the letter after it still takes its final form. Leaving the letter
+
+Arabic text shaping, bidi and line breaking for displays that can only paint
+one code point at a time.
+
+Small C library, no dependencies, no `malloc`, no floating point. C99, compiles
+as C and as C++. Written for TFT_eSPI, LovyanGFX, Adafruit_GFX, LVGL and
+anything else that hands a font one character at a time.
+
+```c
+uint32_t visual[64];
+size_t len;
+
+/* shape then reorder, ready to draw right-to-left */
+harf_render(codepoints, count, /*base_rtl=*/1, visual, 64, &len);
+```
+
+```c
+harf_glyph_t glyphs[160];
+harf_line_t lines[8];
+size_t glyph_count, line_count;
+
+/* break into lines that fit 240 pixels, shape and order each one */
+harf_layout(codepoints, count, /*base_rtl=*/1, &font, 240,
+            glyphs, 160, &glyph_count, lines, 8, &line_count);
+```
+
+## Why this exists
+
+Passing Arabic to a display driver gives you disconnected letters in the wrong
+order, and the drivers people actually use on a microcontroller have no answer
+for it: TFT_eSPI, LovyanGFX and Adafruit_GFX hand the font one character at a
+time and expect the caller to have dealt with the text already.
+
+Three jobs have to happen before the first pixel. **Shaping**: picking the right
+form of each letter and fusing the lam-alef pair. **Bidi**: putting
+right-to-left runs, embedded Latin words and digits into visual order. And
+**line breaking**, which has to come first, because it is the one that needs to
+know which letters join: a break placed inside a connection leaves a final form
+dangling at the edge of the screen and an initial form at the start of the next
+line, which is not a word any more.
+
+Most libraries offer the first two, if any. `harf` does all three in about 8 KB
+of flash, with a table generated from Unicode's own data rather than typed by
+hand, and a corpus that says exactly what the output should be. LVGL has a
+hand-written shaper of its own and a tracker full of requests to plug in better
+ones ([issue #10960](https://github.com/lvgl/lvgl/issues/10960)); the drivers
+below have nothing at all.
+
+## What it does
+
+- **Shaping** to Unicode presentation forms (U+FE70..U+FEFF) using the joining
+  types from `DerivedJoiningType.txt`. Covers Arabic, Persian, Urdu and the
+  other Arabic-script languages; the one place it is not complete is described
+  under [letters without every form](#letters-without-every-form).
+- **Required ligatures**: lam followed by one of the four alef variants
+  (U+0622, U+0623, U+0625, U+0627) becomes the single ligature glyph. Optional
+  typographic ligatures are deliberately not applied.
+- **Diacritics** are transparent for joining and are kept in the output, so a
+  renderer can draw them.
+- **ZWJ and ZWNJ** with the joining behaviour Unicode gives them: ZWJ is
+  join-causing and stays in the output, ZWNJ breaks the join.
+- **Bidi subset**: a single paragraph, right-to-left or left-to-right base
+  direction, embedded Latin runs and digits ordered correctly, a separator
+  between two digits (the comma in `1,234`, the colon in `12:30`) kept inside
+  the number instead of being pulled out of it, bracket pairs resolved by
+  UAX #9 rule N0 with rule L4's mirroring, so `(abc)` in an Arabic line keeps
+  the shape and the order a reader expects, and combining marks kept with the
+  character they decorate by rule W1 instead of being resolved as neutrals. This is the part of UAX #9 a
+  single-line display needs, not the whole algorithm.
+- **Line breaking and layout** in one call: break at spaces, never inside a
+  joined pair, shape each line on its own, order it for the display, and hand
+  back the glyphs with their advances.
+- **UTF-8 helpers**, because embedded code often holds strings as UTF-8.
+- Never longer than its input: one code point in, at most one out, and a
+  lam-alef pair produces one.
+
+### Letters without every form
+
+A few letters have fewer presentation forms than their joining type implies.
+U+06BA NOON GHUNNA is dual-joining in `DerivedJoiningType.txt`, but
+`UnicodeData.txt` gives it only an isolated form (FB9E) and a final form (FB9F),
+so there is nothing to draw when it has to join the letter that follows.
+
+harf uses the form the position asks for when the letter has it, and otherwise
+falls back: medial to final, initial to the raw code point, final to isolated.
+So:
+
+| input | output | what happened |
+|---|---|---|
+| `06BA` | `FB9E` | isolated form exists |
+| `0628 06BA` | `FE91 FB9F` | final form exists |
+| `0628 06BA 0628` | `FE91 FB9F FE90` | medial form missing, final used |
+| `06BA 0628` | `06BA FE90` | initial form missing, the letter stays as itself |
+
+The last row is the one to know about: the noon ghunna comes out as a bare code
+point while the letter after it still takes its final form. Leaving the letter
 alone was chosen over inventing a glyph or dropping it, because both of those
 hide the problem. A font that wants to draw that context has to do it with its
 own contextual rules, and the same applies to any other letter in the table
@@ -165,7 +261,10 @@ Named so nobody is surprised:
   presentation forms, or a bitmap font built from one.
 - Line breaking is greedy and word based. No hyphenation, no optimal
   (Knuth-Plass) breaking, no justification, no kashida.
-- The bidi subset is not the whole of UAX #9. Bracket pairing covers round,
+- The bidi subset is not the whole of UAX #9, and `docs/bidi-conformance.md`
+  records what running harf against Unicode's `BidiCharacterTest.txt` shows and
+  why that number is not comparable with the engines that implement the whole
+  algorithm. Bracket pairing covers round,
   square and curly brackets in ASCII and fullwidth form, and mirroring covers
   those plus the guillemets, the fullwidth forms and the ornate Arabic
   parentheses; the rest of `BidiBrackets.txt` and `BidiMirroring.txt` is not
