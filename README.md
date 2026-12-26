@@ -63,9 +63,10 @@ below have nothing at all.
 - **Bidi subset**: a single paragraph, right-to-left or left-to-right base
   direction, embedded Latin runs and digits ordered correctly, a separator
   between two digits (the comma in `1,234`, the colon in `12:30`) kept inside
-  the number instead of being pulled out of it, and bracket pairs resolved by
+  the number instead of being pulled out of it, bracket pairs resolved by
   UAX #9 rule N0 with rule L4's mirroring, so `(abc)` in an Arabic line keeps
-  the shape and the order a reader expects. This is the part of UAX #9 a
+  the shape and the order a reader expects, and combining marks kept with the
+  character they decorate by rule W1 instead of being resolved as neutrals. This is the part of UAX #9 a
   single-line display needs, not the whole algorithm.
 - **Line breaking and layout** in one call: break at spaces, never inside a
   joined pair, shape each line on its own, order it for the display, and hand
@@ -186,10 +187,10 @@ the object files:
 | item | bytes |
 |---|---|
 | `src/harf_tables.c` (238 letters, 107 marks, 4 ligatures) | 3240 |
-| `src/harf.c` (shaping, bidi, line breaking, brackets) | 6086 |
-| total `.text` | 9326 |
+| `src/harf.c` (shaping, bidi, line breaking, brackets, marks) | 6558 |
+| total `.text` | 9798 |
 
-About 9.1 KB of flash in total, and no static RAM: zero `.data`, zero `.bss`.
+About 9.8 KB of flash in total, and no static RAM: zero `.data`, zero `.bss`.
 
 The only RAM is what you pass in, plus fixed stack scratch inside the
 convenience wrappers: 1 KB in `harf_render` and in `harf_layout` (256 code
@@ -203,7 +204,7 @@ trim the table.
 
 Measured on the current sources, 26 Dec 2026. An earlier version of this
 section said 5.7 KB, which was a measurement error, then 6.3 KB before line
-breaking existed, then 8.4 KB before bracket pairing. Re-measure with `size`
+breaking existed, then 8.4 KB before bracket pairing and 9.3 KB before the mark and bracket tables were widened. Re-measure with `size`
 rather than adjusting these by hand.
 
 ## Conformance
