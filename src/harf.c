@@ -310,6 +310,34 @@ static int class_of(uint32_t cp)
     return HARF_CLASS_ON;
 }
 
+/* UAX #9 rule W1: a combining mark takes the type of the character before it,
+ * so a mark stays with its base instead of being resolved as a neutral and
+ * reversed to the other end of the line. The marks Arabic text uses are inside
+ * the Arabic ranges and are already right-to-left; these are the blocks that
+ * carry marks for the scripts around it. */
+static int is_nsm(uint32_t cp)
+{
+    return (cp >= 0x0300u && cp <= 0x036Fu) ||
+           (cp >= 0x0483u && cp <= 0x0489u) ||
+           (cp >= 0x0591u && cp <= 0x05BDu) ||
+           (cp >= 0x0610u && cp <= 0x061Au) ||
+           (cp >= 0x064Bu && cp <= 0x065Fu) ||
+           (cp >= 0x06D6u && cp <= 0x06DCu) ||
+           (cp >= 0x06DFu && cp <= 0x06E4u) ||
+           (cp >= 0x06E7u && cp <= 0x06E8u) ||
+           (cp >= 0x06EAu && cp <= 0x06EDu) ||
+           (cp >= 0x0730u && cp <= 0x074Au) ||
+           (cp >= 0x07A6u && cp <= 0x07B0u) ||
+           (cp >= 0x0816u && cp <= 0x082Du) ||
+           (cp >= 0x0859u && cp <= 0x085Bu) ||
+           (cp >= 0x08D3u && cp <= 0x08E1u) ||
+           (cp >= 0x08E3u && cp <= 0x0902u) ||
+           (cp >= 0x1AB0u && cp <= 0x1AFFu) ||
+           (cp >= 0x1DC0u && cp <= 0x1DFFu) ||
+           (cp >= 0x20D0u && cp <= 0x20FFu) ||
+           (cp >= 0xFE20u && cp <= 0xFE2Fu);
+}
+
 /* UAX #9 rule W4: a single separator between two digits is part of the
  * number, so "1,234" and "12:30" stay one left-to-right run instead of being
  * torn apart by the right-to-left text around them. */
@@ -339,7 +367,9 @@ static const harf_bracket_t harf_brackets[] = {
     {0x007Bu, 0x007Du, 1}, {0x007Du, 0x007Bu, 0},
     {0xFF08u, 0xFF09u, 1}, {0xFF09u, 0xFF08u, 0},
     {0xFF3Bu, 0xFF3Du, 1}, {0xFF3Du, 0xFF3Bu, 0},
-    {0xFF5Bu, 0xFF5Du, 1}, {0xFF5Du, 0xFF5Bu, 0}
+    {0xFF5Bu, 0xFF5Du, 1}, {0xFF5Du, 0xFF5Bu, 0},
+    {0x2329u, 0x232Au, 1}, {0x232Au, 0x2329u, 0},
+    {0x3008u, 0x3009u, 1}, {0x3009u, 0x3008u, 0}
 };
 
 #define HARF_BRACKET_COUNT (sizeof(harf_brackets) / sizeof(harf_brackets[0]))
@@ -360,7 +390,9 @@ static const uint32_t harf_mirrors[][2] = {
     {0x0028u, 0x0029u}, {0x005Bu, 0x005Du}, {0x007Bu, 0x007Du},
     {0x00ABu, 0x00BBu}, {0x2039u, 0x203Au}, {0xFD3Eu, 0xFD3Fu},
     {0xFF08u, 0xFF09u}, {0xFF3Bu, 0xFF3Du}, {0xFF5Bu, 0xFF5Du},
-    {0xFF5Fu, 0xFF60u}, {0xFF62u, 0xFF63u}
+    {0xFF5Fu, 0xFF60u}, {0xFF62u, 0xFF63u},
+    {0x2329u, 0x232Au}, {0x3008u, 0x3009u}, {0x300Au, 0x300Bu},
+    {0x300Cu, 0x300Du}, {0x300Eu, 0x300Fu}, {0x3010u, 0x3011u}
 };
 
 static uint32_t mirror_of(uint32_t cp)
@@ -549,6 +581,15 @@ harf_status harf_reorder(const uint32_t *src, size_t src_len, int base_rtl,
             }
             levels[open] = (uint8_t)(dir == HARF_CLASS_R ? 1 : (base ? 2 : 0));
             levels[close] = levels[open];
+        }
+    }
+
+    /* UAX #9 rule W1, applied after N0 so a mark that follows a bracket takes
+     * the direction the bracket was resolved to: a mark belongs to what it
+     * follows. At the start of the text it takes the paragraph direction. */
+    for (i = 0; i < src_len; i++) {
+        if (class_of(src[i]) == HARF_CLASS_ON && is_nsm(src[i])) {
+            levels[i] = (i == 0) ? (uint8_t)(base ? 1 : 0) : levels[i - 1];
         }
     }
 
